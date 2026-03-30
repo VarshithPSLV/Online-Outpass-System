@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampusPass — Pass History</title>
+    <meta name="description" content="View your pass history with status tracking">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        body { background: #0a0e1a; }
+        .glass-card {
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        .table-row { transition: background 0.2s ease; }
+        .table-row:hover { background: rgba(255, 255, 255, 0.03); }
+        .filter-btn {
+            transition: all 0.2s ease;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        .filter-btn.active {
+            background: rgba(99, 102, 241, 0.15);
+            border-color: rgba(99, 102, 241, 0.3);
+            color: #818cf8;
+        }
+    </style>
+</head>
+<body class="text-white min-h-screen">
+    <div id="sidebar"></div>
+
+    <main class="ml-64 p-8 min-h-screen">
+        <div class="mb-8">
+            <h1 class="text-2xl font-bold text-white">Pass History</h1>
+            <p class="text-slate-400 text-sm mt-1">View all your past and current passes</p>
+        </div>
+
+        <!-- Filters -->
+        <div class="flex items-center gap-2 mb-6 flex-wrap">
+            <button onclick="filterStatus('ALL')" class="filter-btn active px-4 py-2 rounded-lg text-xs font-medium text-slate-300" data-filter="ALL">All</button>
+            <button onclick="filterStatus('PENDING')" class="filter-btn px-4 py-2 rounded-lg text-xs font-medium text-slate-300" data-filter="PENDING">Pending</button>
+            <button onclick="filterStatus('APPROVED')" class="filter-btn px-4 py-2 rounded-lg text-xs font-medium text-slate-300" data-filter="APPROVED">Approved</button>
+            <button onclick="filterStatus('OUTSIDE')" class="filter-btn px-4 py-2 rounded-lg text-xs font-medium text-slate-300" data-filter="OUTSIDE">Outside</button>
+            <button onclick="filterStatus('RETURNED')" class="filter-btn px-4 py-2 rounded-lg text-xs font-medium text-slate-300" data-filter="RETURNED">Returned</button>
+            <button onclick="filterStatus('REJECTED')" class="filter-btn px-4 py-2 rounded-lg text-xs font-medium text-slate-300" data-filter="REJECTED">Rejected</button>
+            <button onclick="filterStatus('LATE')" class="filter-btn px-4 py-2 rounded-lg text-xs font-medium text-slate-300" data-filter="LATE">Late</button>
+            <button onclick="filterStatus('CANCELLED')" class="filter-btn px-4 py-2 rounded-lg text-xs font-medium text-slate-300" data-filter="CANCELLED">Cancelled</button>
+        </div>
+
+        <!-- Table -->
+        <div class="glass-card rounded-2xl overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead>
+                        <tr class="border-b border-white/5">
+                            <th class="text-left py-4 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider">Date</th>
+                            <th class="text-left py-4 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider">Type</th>
+                            <th class="text-left py-4 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider">Reason</th>
+                            <th class="text-left py-4 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider">Status</th>
+                            <th class="text-left py-4 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider">Out / In</th>
+                            <th class="text-left py-4 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider">Approver</th>
+                            <th class="text-left py-4 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-body">
+                        <tr><td colspan="7" class="text-center py-12 text-slate-500">
+                            <div class="w-8 h-8 border-2 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin mx-auto"></div>
+                        </td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/utils.js"></script>
+    <script>
+        if (!initAppShell('history.html', ['STUDENT'])) throw new Error('Auth required');
+
+        let allPasses = [];
+        let currentFilter = 'ALL';
+
+        function filterStatus(status) {
+            currentFilter = status;
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            document.querySelector(`[data-filter="${status}"]`).classList.add('active');
+            renderTable();
+        }
+
+        function renderTable() {
+            const filtered = currentFilter === 'ALL' ? allPasses : allPasses.filter(p => p.status === currentFilter);
+            const tbody = document.getElementById('history-body');
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="text-center py-12 text-slate-500 text-sm">No passes found</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(p => `
+                <tr class="table-row border-b border-white/5">
+                    <td class="py-4 px-5">
+                        <div class="text-sm text-white font-medium">${formatDate(p.start_date)}</div>
+                        <div class="text-xs text-slate-500">${p.start_date !== p.end_date ? '→ ' + formatDate(p.end_date) : ''}</div>
+                    </td>
+                    <td class="py-4 px-5">${passTypeBadge(p.pass_type)}</td>
+                    <td class="py-4 px-5 max-w-[200px]">
+                        <p class="text-sm text-slate-300 truncate">${p.reason}</p>
+                    </td>
+                    <td class="py-4 px-5">${statusBadge(p.status)}</td>
+                    <td class="py-4 px-5">
+                        <div class="text-xs text-slate-300">${p.exit_time ? formatTime(p.exit_time) : '—'}</div>
+                        <div class="text-xs text-slate-500">${p.entry_time ? formatTime(p.entry_time) : '—'}</div>
+                    </td>
+                    <td class="py-4 px-5 text-sm text-slate-400">${p.approver_name || '—'}</td>
+                    <td class="py-4 px-5">
+                        ${['PENDING', 'APPROVED'].includes(p.status) ?
+                            `<button onclick="cancelPass(${p.id})" class="px-3 py-1.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs font-medium hover:bg-red-500/20 transition-colors">Cancel</button>` : ''}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function cancelPass(passId) {
+            if (!confirm('Are you sure you want to cancel this pass?')) return;
+            try {
+                await apiPatch(`/passes/${passId}/cancel`, {});
+                showToast('Pass cancelled successfully', 'success');
+                loadHistory();
+            } catch (err) {
+                showToast(err.message || 'Failed to cancel', 'error');
+            }
+        }
+
+        async function loadHistory() {
+            try {
+                allPasses = await apiGet('/student/passes');
+                renderTable();
+            } catch (err) {
+                showToast(err.message || 'Failed to load history', 'error');
+            }
+        }
+
+        loadHistory();
+    </script>
+</body>
+</html>

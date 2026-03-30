@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampusPass — Warden</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        *{font-family:'Inter',sans-serif}body{background:#0a0e1a}
+        .glass-card{background:rgba(15,23,42,.6);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.06)}
+        .pass-card{background:rgba(15,23,42,.8);border:1px solid rgba(255,255,255,.06);transition:all .3s}
+        .pass-card:hover{border-color:rgba(99,102,241,.2)}
+        .modal-bg{background:rgba(0,0,0,.6);backdrop-filter:blur(8px)}
+    </style>
+</head>
+<body class="text-white min-h-screen">
+<div id="sidebar"></div>
+<main class="ml-64 p-8 min-h-screen">
+    <div class="flex items-center justify-between mb-8">
+        <div><h1 class="text-2xl font-bold">Warden Approvals</h1><p class="text-slate-400 text-sm mt-1">Emergency, leave & limit-exceeded passes</p></div>
+        <div class="flex gap-3">
+            <a href="analytics.html" class="px-4 py-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 text-sm hover:bg-purple-500/20 transition-all">📊 Analytics</a>
+            <button onclick="loadPending()" class="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-300 text-sm hover:bg-white/10 transition-all">↻ Refresh</button>
+        </div>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="grid grid-cols-4 gap-4 mb-8">
+        <div class="glass-card rounded-xl p-5"><p class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Pending</p><p class="text-2xl font-bold text-amber-400 mt-1" id="stat-pending">0</p></div>
+        <div class="glass-card rounded-xl p-5"><p class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Emergency</p><p class="text-2xl font-bold text-red-400 mt-1" id="stat-emergency">0</p></div>
+        <div class="glass-card rounded-xl p-5"><p class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Leave</p><p class="text-2xl font-bold text-purple-400 mt-1" id="stat-leave">0</p></div>
+        <div class="glass-card rounded-xl p-5"><p class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Limit Exceeded</p><p class="text-2xl font-bold text-orange-400 mt-1" id="stat-limit">0</p></div>
+    </div>
+
+    <!-- Notifications -->
+    <div class="glass-card rounded-2xl p-5 mb-8">
+        <h3 class="text-sm font-semibold text-white mb-3">Recent Alerts</h3>
+        <div id="alerts-list" class="space-y-2 max-h-40 overflow-y-auto">
+            <p class="text-xs text-slate-500">Loading alerts...</p>
+        </div>
+    </div>
+
+    <!-- Pass Queue -->
+    <div id="pending-list" class="space-y-4">
+        <div class="flex justify-center py-12"><div class="w-8 h-8 border-2 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin"></div></div>
+    </div>
+</main>
+
+<div id="reject-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center">
+    <div class="modal-bg absolute inset-0" onclick="closeModal()"></div>
+    <div class="glass-card rounded-2xl p-6 w-full max-w-md relative z-10">
+        <h3 class="text-lg font-semibold text-white mb-4">Reject Pass</h3>
+        <textarea id="reject-reason" rows="3" placeholder="Rejection reason..." class="w-full px-4 py-3 bg-slate-800/50 border border-white/10 rounded-xl text-white text-sm focus:outline-none resize-none"></textarea>
+        <div class="flex justify-end gap-3 mt-4">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-lg border border-white/10 text-slate-400 text-sm">Cancel</button>
+            <button onclick="confirmReject()" class="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium">Reject</button>
+        </div>
+    </div>
+</div>
+
+<script src="js/api.js"></script><script src="js/auth.js"></script><script src="js/utils.js"></script>
+<script>
+if(!initAppShell('warden.html',['WARDEN']))throw new Error('Auth');
+let passes=[],rejectId=null;
+
+async function loadPending(){
+    try{
+        passes=await apiGet('/passes/pending/list');
+        document.getElementById('stat-pending').textContent=passes.length;
+        document.getElementById('stat-emergency').textContent=passes.filter(p=>p.pass_type==='EMERGENCY').length;
+        document.getElementById('stat-leave').textContent=passes.filter(p=>p.pass_type==='LEAVE').length;
+        document.getElementById('stat-limit').textContent=passes.filter(p=>p.week_limit_override).length;
+        renderPasses();
+        loadAlerts();
+    }catch(e){showToast(e.message,'error')}
+}
+
+async function loadAlerts(){
+    try{
+        const notifs=await apiGet('/notifications');
+        const el=document.getElementById('alerts-list');
+        if(!notifs.length){el.innerHTML='<p class="text-xs text-slate-500">No alerts</p>';return}
+        el.innerHTML=notifs.slice(0,5).map(n=>`
+            <div class="flex items-center gap-3 py-2 px-3 rounded-lg ${!n.read_at?'bg-indigo-500/5':''}">
+                <div class="w-2 h-2 rounded-full flex-shrink-0 ${n.type==='ESCALATION'?'bg-red-400':n.type==='LATE'?'bg-orange-400':'bg-blue-400'}"></div>
+                <p class="text-xs text-slate-300 flex-1">${n.message}</p>
+                <span class="text-[10px] text-slate-500">${timeAgo(n.sent_at)}</span>
+            </div>
+        `).join('');
+    }catch(e){console.error(e)}
+}
+
+function renderPasses(){
+    const el=document.getElementById('pending-list');
+    if(!passes.length){el.innerHTML='<div class="glass-card rounded-2xl p-12 text-center"><p class="text-slate-400">No pending passes 🎉</p></div>';return}
+    el.innerHTML=passes.map(p=>`
+    <div class="pass-card rounded-2xl p-6">
+        <div class="flex items-start justify-between mb-4">
+            <div class="flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-indigo-500/15 flex items-center justify-center text-lg font-bold text-indigo-400">${(p.student_name||'?').charAt(0)}</div>
+                <div><h3 class="font-semibold text-white">${p.student_name||'Unknown'}</h3><p class="text-xs text-slate-400">${p.student_college_id||''} · ${p.student_hostel||''}-${p.student_room||''}</p></div>
+            </div>
+            <div class="flex gap-2">${passTypeBadge(p.pass_type)}${p.week_limit_override?'<span class="px-2 py-0.5 text-[10px] font-semibold bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-full">LIMIT</span>':''}</div>
+        </div>
+        <div class="grid grid-cols-4 gap-4 mb-4 text-sm">
+            <div><p class="text-xs text-slate-500">Date</p><p class="text-slate-200">${formatDate(p.start_date)} ${p.start_date!==p.end_date?'→ '+formatDate(p.end_date):''}</p></div>
+            <div><p class="text-xs text-slate-500">Out</p><p class="text-slate-200">${formatTime(p.out_time)}</p></div>
+            <div><p class="text-xs text-slate-500">Return</p><p class="text-slate-200">${formatTime(p.expected_in_time)}</p></div>
+            <div><p class="text-xs text-slate-500">Gender</p><p class="text-slate-200">${p.student_gender||'—'}</p></div>
+        </div>
+        <div class="mb-4 px-4 py-3 bg-slate-800/40 rounded-xl"><p class="text-xs text-slate-500">Reason</p><p class="text-sm text-slate-300">${p.reason}</p></div>
+        ${p.guardian_name?'<div class="mb-4 px-4 py-2 bg-pink-500/5 border border-pink-500/10 rounded-xl"><p class="text-xs text-pink-400">Guardian: '+p.guardian_name+'</p></div>':''}
+        <div class="flex gap-3 pt-2">
+            <button onclick="approve(${p.id})" class="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700">✓ Approve</button>
+            <button onclick="openModal(${p.id})" class="px-5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm font-medium hover:bg-red-500/20">✕ Reject</button>
+        </div>
+    </div>`).join('');
+}
+
+async function approve(id){try{await apiPost('/passes/'+id+'/approve',{});showToast('Approved!','success');loadPending()}catch(e){showToast(e.message,'error')}}
+function openModal(id){rejectId=id;document.getElementById('reject-modal').classList.remove('hidden')}
+function closeModal(){rejectId=null;document.getElementById('reject-modal').classList.add('hidden');document.getElementById('reject-reason').value=''}
+async function confirmReject(){
+    const r=document.getElementById('reject-reason').value.trim();
+    if(r.length<3){showToast('Enter a reason','warning');return}
+    try{await apiPost('/passes/'+rejectId+'/reject',{rejection_reason:r});showToast('Rejected','info');closeModal();loadPending()}catch(e){showToast(e.message,'error')}
+}
+loadPending();
+</script>
+</body></html>

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampusPass — Student Dashboard</title>
+    <meta name="description" content="Student dashboard - view active passes, weekly count, and notifications">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        body { background: #0a0e1a; }
+        .glass-card {
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        .stat-card {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.8), rgba(30, 41, 59, 0.4));
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            transition: all 0.3s ease;
+        }
+        .stat-card:hover {
+            border-color: rgba(99, 102, 241, 0.3);
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(99, 102, 241, 0.1);
+        }
+        @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        .pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
+        .progress-ring { transition: stroke-dashoffset 1s ease-in-out; }
+    </style>
+</head>
+<body class="text-white min-h-screen">
+    <div id="sidebar"></div>
+
+    <main class="ml-64 p-8 min-h-screen">
+        <!-- Header -->
+        <div class="mb-8">
+            <h1 class="text-2xl font-bold text-white" id="greeting">Good afternoon</h1>
+            <p class="text-slate-400 text-sm mt-1" id="subtitle">Here's your pass activity overview</p>
+        </div>
+
+        <!-- Stats Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-8">
+            <!-- Active Pass -->
+            <div class="stat-card rounded-2xl p-6" id="active-pass-card">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="w-11 h-11 rounded-xl bg-indigo-500/15 flex items-center justify-center">
+                        <svg class="w-6 h-6 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                        </svg>
+                    </div>
+                    <span id="active-pass-badge" class="hidden"></span>
+                </div>
+                <h3 class="text-sm font-medium text-slate-400 mb-1">Active Pass</h3>
+                <p class="text-xl font-bold text-white" id="active-pass-status">No active pass</p>
+                <p class="text-xs text-slate-500 mt-2" id="active-pass-detail"></p>
+            </div>
+
+            <!-- Weekly Count -->
+            <div class="stat-card rounded-2xl p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="w-11 h-11 rounded-xl bg-purple-500/15 flex items-center justify-center">
+                        <svg class="w-6 h-6 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                        </svg>
+                    </div>
+                </div>
+                <h3 class="text-sm font-medium text-slate-400 mb-1">Weekly Outings</h3>
+                <div class="flex items-end gap-2">
+                    <p class="text-3xl font-bold text-white" id="weekly-count">0</p>
+                    <p class="text-sm text-slate-500 mb-1">/ 3</p>
+                </div>
+                <!-- Progress bar -->
+                <div class="mt-3 h-2 bg-slate-800 rounded-full overflow-hidden">
+                    <div id="weekly-bar" class="h-full rounded-full bg-gradient-to-r from-purple-500 to-pink-500 transition-all duration-700" style="width: 0%"></div>
+                </div>
+                <p class="text-xs text-slate-500 mt-2" id="weekly-note">Limit resets every Monday</p>
+            </div>
+
+            <!-- Notifications -->
+            <div class="stat-card rounded-2xl p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="w-11 h-11 rounded-xl bg-amber-500/15 flex items-center justify-center">
+                        <svg class="w-6 h-6 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+                        </svg>
+                    </div>
+                    <span id="notif-count-badge" class="hidden px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 text-xs font-semibold border border-amber-500/30"></span>
+                </div>
+                <h3 class="text-sm font-medium text-slate-400 mb-1">Notifications</h3>
+                <p class="text-xl font-bold text-white" id="unread-count">0 unread</p>
+            </div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="mb-8">
+            <a href="apply.html" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-sm font-semibold hover:shadow-lg hover:shadow-indigo-500/25 transition-all duration-300 hover:-translate-y-0.5">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                </svg>
+                Apply for Pass
+            </a>
+            <a href="history.html" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white/5 border border-white/10 text-white text-sm font-medium hover:bg-white/10 transition-all duration-300 ml-3">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                View History
+            </a>
+        </div>
+
+        <!-- Recent Notifications -->
+        <div class="glass-card rounded-2xl p-6">
+            <div class="flex items-center justify-between mb-5">
+                <h2 class="text-lg font-semibold text-white">Recent Notifications</h2>
+            </div>
+            <div id="notifications-list">
+                <div class="flex items-center justify-center py-8">
+                    <div class="w-8 h-8 border-2 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/utils.js"></script>
+    <script>
+        if (!initAppShell('dashboard.html', ['STUDENT'])) throw new Error('Auth required');
+
+        const userData = getUserData();
+        const hour = new Date().getHours();
+        document.getElementById('greeting').textContent =
+            hour < 12 ? `Good morning, ${userData.full_name}` :
+            hour < 17 ? `Good afternoon, ${userData.full_name}` :
+            `Good evening, ${userData.full_name}`;
+
+        async function loadDashboard() {
+            try {
+                // Load weekly count
+                const weekly = await apiGet('/student/weekly-count');
+                document.getElementById('weekly-count').textContent = weekly.count;
+                document.getElementById('weekly-bar').style.width = `${(weekly.count / 3) * 100}%`;
+                if (weekly.count >= 3) {
+                    document.getElementById('weekly-note').textContent = '⚠ Limit reached — Warden approval required';
+                    document.getElementById('weekly-note').classList.add('text-amber-400');
+                }
+
+                // Load passes to find active
+                const passes = await apiGet('/student/passes');
+                const active = passes.find(p => ['PENDING', 'APPROVED', 'OUTSIDE', 'LATE'].includes(p.status));
+                if (active) {
+                    document.getElementById('active-pass-status').textContent = `${active.pass_type} Pass`;
+                    document.getElementById('active-pass-badge').innerHTML = statusBadge(active.status);
+                    document.getElementById('active-pass-badge').classList.remove('hidden');
+                    document.getElementById('active-pass-detail').textContent = `${formatDate(active.start_date)} — ${active.reason.substring(0, 50)}`;
+                }
+
+                // Load notifications
+                const notifs = await apiGet('/student/notifications');
+                const unread = notifs.filter(n => !n.read_at).length;
+                document.getElementById('unread-count').textContent = `${unread} unread`;
+                if (unread > 0) {
+                    const badge = document.getElementById('notif-count-badge');
+                    badge.textContent = unread;
+                    badge.classList.remove('hidden');
+                }
+
+                const listEl = document.getElementById('notifications-list');
+                if (notifs.length === 0) {
+                    listEl.innerHTML = `<p class="text-center text-slate-500 py-6 text-sm">No notifications yet</p>`;
+                } else {
+                    listEl.innerHTML = notifs.slice(0, 8).map(n => `
+                        <div class="flex items-start gap-4 py-3 border-b border-white/5 last:border-0 ${!n.read_at ? 'bg-indigo-500/5 -mx-4 px-4 rounded-lg' : ''}">
+                            <div class="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${
+                                n.type === 'APPROVED' ? 'bg-emerald-500/15' :
+                                n.type === 'LATE' ? 'bg-red-500/15' :
+                                n.type === 'REMINDER' ? 'bg-amber-500/15' :
+                                n.type === 'RETURNED' ? 'bg-green-500/15' : 'bg-slate-500/15'}">
+                                <div class="w-2 h-2 rounded-full ${
+                                    n.type === 'APPROVED' ? 'bg-emerald-400' :
+                                    n.type === 'LATE' ? 'bg-red-400' :
+                                    n.type === 'REMINDER' ? 'bg-amber-400' :
+                                    n.type === 'RETURNED' ? 'bg-green-400' : 'bg-slate-400'}"></div>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <p class="text-sm text-slate-200">${n.message}</p>
+                                <p class="text-xs text-slate-500 mt-1">${timeAgo(n.sent_at)}</p>
+                            </div>
+                            ${!n.read_at ? '<div class="w-2 h-2 rounded-full bg-indigo-500 pulse-dot flex-shrink-0 mt-2"></div>' : ''}
+                        </div>
+                    `).join('');
+                }
+            } catch (err) {
+                console.error('Dashboard load error:', err);
+                showToast(err.message || 'Failed to load dashboard', 'error');
+            }
+        }
+
+        loadDashboard();
+    </script>
+</body>
+</html>

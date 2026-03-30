@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampusPass — Analytics</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        *{font-family:'Inter',sans-serif}body{background:#0a0e1a}
+        .glass-card{background:rgba(15,23,42,.6);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.06)}
+    </style>
+</head>
+<body class="text-white min-h-screen">
+<div id="sidebar"></div>
+<main class="ml-64 p-8 min-h-screen">
+    <div class="mb-8">
+        <h1 class="text-2xl font-bold">Analytics Dashboard</h1>
+        <p class="text-slate-400 text-sm mt-1">Pass activity insights and trends</p>
+    </div>
+
+    <!-- Charts Grid -->
+    <div class="grid grid-cols-2 gap-6 mb-6">
+        <!-- Weekly Bar Chart -->
+        <div class="glass-card rounded-2xl p-6">
+            <h3 class="text-sm font-semibold text-white mb-4">Weekly Pass Activity</h3>
+            <div class="relative h-64">
+                <canvas id="weeklyChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Monthly Line Chart -->
+        <div class="glass-card rounded-2xl p-6">
+            <h3 class="text-sm font-semibold text-white mb-4">Monthly Trends</h3>
+            <div class="relative h-64">
+                <canvas id="monthlyChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-6">
+        <!-- Pie Chart -->
+        <div class="glass-card rounded-2xl p-6">
+            <h3 class="text-sm font-semibold text-white mb-4">Pass Type Distribution</h3>
+            <div class="relative h-64 flex items-center justify-center">
+                <canvas id="pieChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Summary Stats -->
+        <div class="glass-card rounded-2xl p-6">
+            <h3 class="text-sm font-semibold text-white mb-4">Quick Summary</h3>
+            <div id="summary-stats" class="space-y-4">
+                <p class="text-slate-500 text-sm">Loading...</p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<script src="js/api.js"></script><script src="js/auth.js"></script><script src="js/utils.js"></script>
+<script>
+if(!initAppShell('analytics.html',['WARDEN']))throw new Error('Auth');
+
+const chartDefaults={responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#94a3b8',font:{size:11,family:'Inter'}}}},scales:{x:{ticks:{color:'#64748b',font:{size:10}},grid:{color:'rgba(255,255,255,0.03)'}},y:{ticks:{color:'#64748b',font:{size:10}},grid:{color:'rgba(255,255,255,0.05)'}}}};
+
+async function loadAnalytics(){
+    try{
+        const [weekly,monthly,dist]=await Promise.all([
+            apiGet('/analytics/weekly?weeks=8'),
+            apiGet('/analytics/monthly?months=6'),
+            apiGet('/analytics/pass-distribution'),
+        ]);
+
+        // Weekly Bar Chart
+        new Chart(document.getElementById('weeklyChart'),{
+            type:'bar',
+            data:{
+                labels:weekly.map(w=>w.week_start),
+                datasets:[
+                    {label:'General',data:weekly.map(w=>w.general_count),backgroundColor:'rgba(99,102,241,0.7)',borderRadius:4},
+                    {label:'Emergency',data:weekly.map(w=>w.emergency_count),backgroundColor:'rgba(239,68,68,0.7)',borderRadius:4},
+                    {label:'Leave',data:weekly.map(w=>w.leave_count),backgroundColor:'rgba(168,85,247,0.7)',borderRadius:4},
+                    {label:'Late',data:weekly.map(w=>w.late_count),backgroundColor:'rgba(251,146,60,0.5)',borderRadius:4},
+                ]
+            },
+            options:{...chartDefaults,plugins:{...chartDefaults.plugins,legend:{...chartDefaults.plugins.legend,position:'top'}}}
+        });
+
+        // Monthly Line Chart
+        new Chart(document.getElementById('monthlyChart'),{
+            type:'line',
+            data:{
+                labels:monthly.map(m=>m.month),
+                datasets:[
+                    {label:'Total',data:monthly.map(m=>m.total_requests),borderColor:'#6366f1',backgroundColor:'rgba(99,102,241,0.1)',fill:true,tension:.4,pointRadius:4},
+                    {label:'Approved',data:monthly.map(m=>m.approved),borderColor:'#10b981',backgroundColor:'rgba(16,185,129,0.1)',fill:true,tension:.4,pointRadius:4},
+                    {label:'Rejected',data:monthly.map(m=>m.rejected),borderColor:'#ef4444',tension:.4,pointRadius:4},
+                ]
+            },
+            options:chartDefaults
+        });
+
+        // Pie Chart
+        const pieColors=['rgba(99,102,241,0.8)','rgba(239,68,68,0.8)','rgba(168,85,247,0.8)'];
+        new Chart(document.getElementById('pieChart'),{
+            type:'doughnut',
+            data:{
+                labels:dist.map(d=>d.pass_type),
+                datasets:[{data:dist.map(d=>d.count),backgroundColor:pieColors,borderWidth:0,hoverOffset:8}]
+            },
+            options:{responsive:true,maintainAspectRatio:false,cutout:'65%',plugins:{legend:{position:'bottom',labels:{color:'#94a3b8',font:{size:11,family:'Inter'},padding:16}}}}
+        });
+
+        // Summary
+        const totalWeekly=weekly.reduce((s,w)=>s+w.total_passes,0);
+        const totalLate=weekly.reduce((s,w)=>s+w.late_count,0);
+        const totalNR=weekly.reduce((s,w)=>s+w.not_returned_count,0);
+        document.getElementById('summary-stats').innerHTML=`
+            <div class="flex justify-between items-center py-3 border-b border-white/5">
+                <span class="text-sm text-slate-400">Total Passes (8 weeks)</span>
+                <span class="text-lg font-bold text-white">${totalWeekly}</span>
+            </div>
+            <div class="flex justify-between items-center py-3 border-b border-white/5">
+                <span class="text-sm text-slate-400">Late Returns</span>
+                <span class="text-lg font-bold text-orange-400">${totalLate}</span>
+            </div>
+            <div class="flex justify-between items-center py-3 border-b border-white/5">
+                <span class="text-sm text-slate-400">Not Returned</span>
+                <span class="text-lg font-bold text-red-400">${totalNR}</span>
+            </div>
+            ${dist.map(d=>`
+            <div class="flex justify-between items-center py-3 border-b border-white/5">
+                <span class="text-sm text-slate-400">${d.pass_type}</span>
+                <span class="text-sm font-semibold text-white">${d.count} <span class="text-slate-500">(${d.percentage}%)</span></span>
+            </div>`).join('')}
+        `;
+    }catch(e){
+        console.error(e);
+        showToast(e.message||'Failed to load analytics','error');
+    }
+}
+loadAnalytics();
+</script>
+</body></html>

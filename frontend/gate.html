@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampusPass — Gate Control</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        *{font-family:'Inter',sans-serif}body{background:#0a0e1a}
+        .glass-card{background:rgba(15,23,42,.6);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.06)}
+        .pass-row{border:1px solid rgba(255,255,255,.04);transition:all .2s}
+        .pass-row:hover{background:rgba(255,255,255,.03);border-color:rgba(99,102,241,.15)}
+        .tab-btn{transition:all .2s;border-bottom:2px solid transparent}
+        .tab-btn.active{border-color:#6366f1;color:#818cf8}
+        .modal-bg{background:rgba(0,0,0,.8);backdrop-filter:blur(8px)}
+        @keyframes pulse-live{0%,100%{opacity:1}50%{opacity:.4}}
+        .live-dot{animation:pulse-live 2s ease-in-out infinite}
+        .qr-scanner{border: 3px solid rgba(99,102,241,.3)}
+        .status-badge{padding:0.25rem 0.75rem;border-radius:0.5rem;font-size:0.75rem;font-weight:600}
+    </style>
+</head>
+<body class="text-white min-h-screen">
+<div id="sidebar"></div>
+<main class="ml-64 p-8 min-h-screen">
+    <!-- Header -->
+    <div class="flex items-center justify-between mb-8">
+        <div>
+            <h1 class="text-2xl font-bold">Gate Control</h1>
+            <p class="text-slate-400 text-sm mt-1">Manage student exits and entries in real-time</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <button onclick="openQRScanner()" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-white text-sm font-semibold hover:shadow-lg hover:shadow-purple-500/25 transition-all">
+                📸 QR Scanner
+            </button>
+            <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+                <div class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></div>
+                <span class="text-xs text-emerald-400 font-medium">Live</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Stats Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
+        <div class="glass-card rounded-xl p-5">
+            <p class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Approved Today</p>
+            <p class="text-3xl font-bold text-indigo-400 mt-2" id="stat-approved">0</p>
+        </div>
+        <div class="glass-card rounded-xl p-5">
+            <p class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Currently Outside</p>
+            <p class="text-3xl font-bold text-blue-400 mt-2" id="stat-outside">0</p>
+        </div>
+        <div class="glass-card rounded-xl p-5">
+            <p class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Late Students</p>
+            <p class="text-3xl font-bold text-red-400 mt-2" id="stat-late">0</p>
+        </div>
+        <div class="glass-card rounded-xl p-5">
+            <p class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Returned</p>
+            <p class="text-3xl font-bold text-emerald-400 mt-2" id="stat-returned">0</p>
+        </div>
+        <div class="glass-card rounded-xl p-5 ring-2 ring-pink-500/50">
+            <p class="text-xs text-pink-400 uppercase tracking-wider font-semibold">Pending Guardian Verification</p>
+            <p class="text-3xl font-bold text-pink-400 mt-2" id="stat-guardian">0</p>
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="flex gap-6 mb-6 border-b border-white/5 pb-0 overflow-x-auto">
+        <button onclick="switchTab('approved')" class="tab-btn active pb-3 text-sm font-medium text-white whitespace-nowrap" id="tab-approved">📋 Waiting for Exit</button>
+        <button onclick="switchTab('outside')" class="tab-btn pb-3 text-sm font-medium text-slate-400 whitespace-nowrap" id="tab-outside">🔴 Currently Outside</button>
+        <button onclick="switchTab('returned')" class="tab-btn pb-3 text-sm font-medium text-slate-400 whitespace-nowrap" id="tab-returned">✓ Returned</button>
+        <button onclick="switchTab('guardian')" class="tab-btn pb-3 text-sm font-medium text-slate-400 whitespace-nowrap" id="tab-guardian">👤 Guardian Verification</button>
+        <button onclick="switchTab('history')" class="tab-btn pb-3 text-sm font-medium text-slate-400 whitespace-nowrap" id="tab-history">📊 Pass Status History</button>
+    </div>
+
+    <!-- Search/Filter -->
+    <div class="mb-6 space-y-3">
+        <input type="text" id="searchInput" placeholder="Search by name or college ID..." 
+            class="w-full px-4 py-2.5 bg-slate-800/50 border border-white/10 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500/50" 
+            onkeyup="filterPasses()">
+        
+        <!-- Pass Status Lookup (shown on history tab) -->
+        <div id="status-lookup" class="hidden space-y-2">
+            <p class="text-xs text-slate-400 font-semibold">Search for student pass status:</p>
+            <div class="flex gap-2">
+                <input type="text" id="studentIdInput" placeholder="Enter College ID (e.g., N230001)" 
+                    class="flex-1 px-4 py-2.5 bg-slate-800/50 border border-white/10 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50" >
+                <button onclick="searchStudentPasses()" class="px-4 py-2.5 rounded-xl bg-cyan-600 text-white text-sm font-semibold hover:bg-cyan-700 transition-all">🔍 Search</button>
+            </div>
+        </div>
+    </div>
+    </div>
+
+    <!-- Pass List -->
+    <div id="pass-list" class="space-y-4">
+        <div class="flex justify-center py-12"><div class="w-8 h-8 border-2 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin"></div></div>
+    </div>
+</main>
+
+<!-- QR Scanner Modal -->
+<div id="qr-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center">
+    <div class="modal-bg absolute inset-0" onclick="closeQRScanner()"></div>
+    <div class="glass-card rounded-2xl p-8 w-full max-w-md relative z-10">
+        <h3 class="text-xl font-semibold text-white mb-4">QR Code Scanner</h3>
+        <video id="qr-video" class="qr-scanner w-full rounded-lg mb-4" style="max-height: 300px;"></video>
+        <p class="text-xs text-slate-400 text-center mb-4">Point camera at student pass QR code</p>
+        <div class="flex gap-3">
+            <button onclick="closeQRScanner()" class="flex-1 px-4 py-2.5 rounded-lg border border-white/10 text-slate-400 text-sm font-medium hover:bg-white/5">Cancel</button>
+            <button onclick="stopQRScanner()" class="flex-1 px-4 py-2.5 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-700">Stop</button>
+        </div>
+        <div id="qr-result" class="mt-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 hidden">
+            <p class="text-xs text-emerald-400" id="qr-result-text"></p>
+        </div>
+    </div>
+</div>
+
+<!-- Entry/Exit Modal -->
+<div id="action-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center">
+    <div class="modal-bg absolute inset-0" onclick="closeActionModal()"></div>
+    <div class="glass-card rounded-2xl p-8 w-full max-w-md relative z-10">
+        <h3 class="text-xl font-semibold text-white mb-4" id="action-title">Record Action</h3>
+        <div class="space-y-3" id="action-content"></div>
+        <div class="flex gap-3 mt-6">
+            <button onclick="closeActionModal()" class="flex-1 px-4 py-3 rounded-lg border border-white/10 text-slate-300 text-sm font-medium hover:bg-white/5 transition-all">✕ Cancel</button>
+            <button onclick="confirmAction()" class="flex-1 px-4 py-3 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 text-white text-sm font-medium hover:shadow-lg hover:shadow-indigo-500/25 transition-all" id="action-btn">Confirm</button>
+        </div>
+    </div>
+</div>
+
+<script src="js/api.js"></script><script src="js/auth.js"></script><script src="js/utils.js"></script>
+<script>
+if(!initAppShell('gate.html',['SECURITY']))throw new Error('Auth');
+
+let allPasses=[],pendingGuardian=[],studentPassHistory=[],currentTab='approved',selectedPassId=null,selectedAction=null;
+let qrScanning=false,qrVideoStream=null;
+
+// Tab switching
+function switchTab(tab){
+    currentTab=tab;
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    document.getElementById('tab-'+tab).classList.add('active');
+    
+    // Show/hide status lookup based on tab
+    if(tab==='history'){
+        document.getElementById('status-lookup').classList.remove('hidden');
+        document.getElementById('studentIdInput').focus();
+    }else{
+        document.getElementById('status-lookup').classList.add('hidden');
+    }
+    
+    renderList();
+}
+
+// Filter passes
+function filterPasses(){
+    const query=document.getElementById('searchInput').value.toLowerCase();
+    renderList(query);
+}
+
+// Main data load
+async function loadData(){
+    try{
+        const approved=await apiGet('/gate/dashboard');
+        const outside=await apiGet('/gate/live');
+        const pending=await apiGet('/gate/pending-guardian-verification');
+        
+        // Keep separate lists
+        allPasses=[...approved,...outside];
+        pendingGuardian=pending;
+        
+        // Calculate stats
+        const returned=allPasses.filter(p=>p.status==='RETURNED').length;
+        const late=allPasses.filter(p=>p.status==='LATE').length;
+        
+        document.getElementById('stat-approved').textContent=approved.filter(p=>p.status==='APPROVED').length;
+        document.getElementById('stat-outside').textContent=outside.length;
+        document.getElementById('stat-late').textContent=late;
+        document.getElementById('stat-returned').textContent=returned;
+        document.getElementById('stat-guardian').textContent=pending.length;
+        
+        renderList();
+    }catch(e){
+        showToast(e.message,'error');
+    }
+}
+
+// Render pass list
+function renderList(searchQuery=''){
+    // Handle guardian verification tab separately
+    if(currentTab==='guardian'){
+        renderGuardianVerificationList(searchQuery);
+        return;
+    }
+    
+    // Handle history tab separately
+    if(currentTab==='history'){
+        renderStudentPassHistory(searchQuery);
+        return;
+    }
+    
+    const list=allPasses.filter(p=>{
+        if(searchQuery){
+            const q=searchQuery.toLowerCase();
+            return p.student_name.toLowerCase().includes(q)||p.student_college_id.toLowerCase().includes(q);
+        }
+        
+        // Filter by tab
+        if(currentTab==='approved')return p.status==='APPROVED';
+        if(currentTab==='outside')return p.status==='OUTSIDE'||p.status==='LATE';
+        if(currentTab==='returned')return p.status==='RETURNED';
+        return true;
+    });
+    
+    const el=document.getElementById('pass-list');
+    if(!list.length){
+        el.innerHTML='<div class="glass-card rounded-2xl p-12 text-center"><p class="text-slate-400">No passes in this view</p></div>';
+        return;
+    }
+    
+    el.innerHTML=list.map(p=>`
+    <div class="pass-row glass-card rounded-2xl p-6 border ${p.status==='APPROVED'?'border-emerald-500/20':'border-white/5'}">
+        <!-- Status Indicator Banner -->
+        <div class="mb-4 p-3 rounded-lg ${p.status==='APPROVED'?'bg-emerald-500/10 border border-emerald-500/30':'bg-red-500/10 border border-red-500/30'}">
+            <div class="flex items-center gap-2">
+                ${p.status==='APPROVED'?'<span class="text-lg">✓</span>':'<span class="text-lg">✕</span>'}
+                <span class="text-sm font-semibold ${p.status==='APPROVED'?'text-emerald-400':'text-red-400'}">Pass Status: ${statusBadge(p.status)}</span>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Student Info -->
+            <div class="md:col-span-2 space-y-4">
+                <!-- Name & ID -->
+                <div class="flex items-center gap-4">
+                    <div class="w-16 h-16 rounded-xl ${p.student_gender==='FEMALE'?'bg-pink-500/20':'bg-indigo-500/20'} flex items-center justify-center text-2xl font-bold ${p.student_gender==='FEMALE'?'text-pink-400':'text-indigo-400'}">
+                        ${p.student_name.charAt(0)}
+                    </div>
+                    <div>
+                        <h3 class="font-semibold text-white text-lg">${p.student_name}</h3>
+                        <p class="text-sm text-slate-400">ID: ${p.student_college_id}</p>
+                    </div>
+                </div>
+
+                <!-- Key Details Grid -->
+                <div class="grid grid-cols-2 gap-3 p-4 bg-slate-800/30 rounded-lg">
+                    <div class="border-r border-white/5">
+                        <p class="text-xs text-slate-500 font-semibold uppercase">Room</p>
+                        <p class="text-base text-white font-semibold mt-1">${p.hostel_block}-${p.room_number}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-500 font-semibold uppercase">Gender</p>
+                        <p class="text-base text-white font-semibold mt-1">${p.student_gender}</p>
+                    </div>
+                    <div class="border-r border-white/5 border-t border-white/5 mt-3 pt-3">
+                        <p class="text-xs text-slate-500 font-semibold uppercase">Pass Type</p>
+                        <p class="text-base text-white font-semibold mt-1">${p.pass_type}</p>
+                    </div>
+                    <div class="border-t border-white/5 mt-3 pt-3">
+                        <p class="text-xs text-slate-500 font-semibold uppercase">Duration</p>
+                        <p class="text-base text-white font-semibold mt-1">${formatTime(p.out_time)} - ${formatTime(p.expected_in_time)}</p>
+                    </div>
+                </div>
+
+                <!-- Guardian Info (if applicable) -->
+                ${p.guardian_name?`
+                    <div class="p-4 rounded-lg ${!p.guardian_verified?'bg-pink-500/10 border border-pink-500/30':'bg-emerald-500/10 border border-emerald-500/30'}">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-lg">👤</span>
+                            <p class="text-xs text-slate-400 font-semibold uppercase">Guardian Information</p>
+                        </div>
+                        <p class="text-sm text-white font-semibold">${p.guardian_name}</p>
+                        <p class="text-xs text-slate-400 mt-2">Verification: <span class="${p.guardian_verified?'text-emerald-400':'text-yellow-400'} font-semibold">${p.guardian_verified?'✓ Verified':'⚠ Pending'}</span></p>
+                    </div>
+                `:''}
+
+                <!-- Exit/Entry Record Times -->
+                ${p.exit_time||p.entry_time?`
+                    <div class="space-y-2 p-3 bg-slate-800/20 rounded-lg border border-white/5">
+                        ${p.exit_time?`<div><p class="text-xs text-slate-500">Exit Recorded:</p><p class="text-sm text-emerald-400 font-semibold">${formatDateTime(p.exit_time)}</p></div>`:''}
+                        ${p.entry_time?`<div><p class="text-xs text-slate-500">Entry Recorded:</p><p class="text-sm text-blue-400 font-semibold">${formatDateTime(p.entry_time)}</p></div>`:''}
+                    </div>
+                `:''}
+            </div>
+            
+            <!-- Actions Panel -->
+            <div class="flex flex-col gap-3 justify-start">
+                <!-- Guardian Verification (Female students) -->
+                ${p.status==='APPROVED'&&p.student_gender==='FEMALE'&&p.guardian_id&&!p.guardian_verified?`
+                    <button onclick="openActionModal(${p.pass_id},'verify')" class="px-4 py-3 rounded-lg bg-gradient-to-r from-pink-600 to-rose-600 text-white text-sm font-semibold hover:shadow-lg hover:shadow-pink-500/25 transition-all">
+                        👤 Verify Guardian First
+                    </button>
+                `:''}
+
+                <!-- Entry/Exit Action Buttons -->
+                ${p.status==='APPROVED'?`
+                    <button onclick="openActionModal(${p.pass_id},'exit')" class="px-4 py-3 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-600 text-white text-sm font-semibold hover:shadow-lg hover:shadow-blue-500/25 transition-all flex items-center justify-center gap-2">
+                        <span class="text-lg">→</span> Record Exit
+                    </button>
+                `:''}
+                
+                ${(p.status==='OUTSIDE'||p.status==='LATE')?`
+                    <button onclick="openActionModal(${p.pass_id},'entry')" class="px-4 py-3 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-sm font-semibold hover:shadow-lg hover:shadow-emerald-500/25 transition-all flex items-center justify-center gap-2">
+                        <span class="text-lg">←</span> Record Entry
+                    </button>
+                `:''}
+                
+                ${p.status==='RETURNED'?`
+                    <div class="px-4 py-3 rounded-lg bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-sm font-semibold text-center">
+                        <span class="text-lg">✓</span> Returned
+                    </div>
+                `:''}
+
+                <!-- QR Scan Option -->
+                <button onclick="scanPassQR(${p.pass_id})" class="px-4 py-3 rounded-lg bg-slate-700/50 border border-white/10 text-slate-300 text-sm font-medium hover:bg-slate-700 transition-all">
+                    📱 Scan QR Code
+                </button>
+            </div>
+        </div>
+    </div>`).join('');
+}
+
+// Actions modal
+function openActionModal(passId,action){
+    selectedPassId=passId;
+    selectedAction=action;
+    const pass=allPasses.find(p=>p.pass_id===passId);
+    
+    if(action==='exit'){
+        document.getElementById('action-title').textContent='Record Student Exit';
+        document.getElementById('action-content').innerHTML=`
+            <div class="space-y-3">
+                <div class="p-4 rounded-lg bg-slate-800/50 border border-white/10">
+                    <p class="text-xs text-slate-500 font-semibold uppercase mb-2">Student Details</p>
+                    <div class="space-y-2">
+                        <p class="text-sm text-slate-300">Name: <span class="text-white font-semibold">${pass.student_name}</span></p>
+                        <p class="text-sm text-slate-300">College ID: <span class="text-white font-semibold">${pass.student_college_id}</span></p>
+                        <p class="text-sm text-slate-300">Room: <span class="text-white font-semibold">${pass.hostel_block}-${pass.room_number}</span></p>
+                        <p class="text-sm text-slate-300">Gender: <span class="text-white font-semibold">${pass.student_gender}</span></p>
+                    </div>
+                </div>
+                <div class="p-4 rounded-lg bg-slate-800/50 border border-white/10">
+                    <p class="text-xs text-slate-500 font-semibold uppercase mb-2">Pass Information</p>
+                    <div class="space-y-2">
+                        <p class="text-sm text-slate-300">Type: <span class="text-white font-semibold">${pass.pass_type}</span></p>
+                        <p class="text-sm text-slate-300">Expected Return: <span class="text-white font-semibold">${formatDateTime(pass.expected_in_time)}</span></p>
+                        <p class="text-sm text-slate-300">Status: <span class="text-emerald-400 font-semibold">${pass.status}</span></p>
+                    </div>
+                </div>
+                <div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                    <p class="text-xs text-emerald-400 font-semibold">✓ Confirmation: Recording exit time as</p>
+                    <p class="text-sm text-emerald-300 font-semibold">${new Date().toLocaleTimeString()} on ${new Date().toLocaleDateString()}</p>
+                </div>
+            </div>
+        `;
+        document.getElementById('action-btn').textContent='✓ Confirm Exit';
+        document.getElementById('action-btn').className='flex-1 px-4 py-3 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700';
+    }else if(action==='entry'){
+        document.getElementById('action-title').textContent='Record Student Entry';
+        document.getElementById('action-content').innerHTML=`
+            <div class="space-y-3">
+                <div class="p-4 rounded-lg bg-slate-800/50 border border-white/10">
+                    <p class="text-xs text-slate-500 font-semibold uppercase mb-2">Student Details</p>
+                    <div class="space-y-2">
+                        <p class="text-sm text-slate-300">Name: <span class="text-white font-semibold">${pass.student_name}</span></p>
+                        <p class="text-sm text-slate-300">College ID: <span class="text-white font-semibold">${pass.student_college_id}</span></p>
+                        <p class="text-sm text-slate-300">Room: <span class="text-white font-semibold">${pass.hostel_block}-${pass.room_number}</span></p>
+                        <p class="text-sm text-slate-300">Gender: <span class="text-white font-semibold">${pass.student_gender}</span></p>
+                    </div>
+                </div>
+                <div class="p-4 rounded-lg bg-slate-800/50 border border-white/10">
+                    <p class="text-xs text-slate-500 font-semibold uppercase mb-2">Pass Information</p>
+                    <div class="space-y-2">
+                        <p class="text-sm text-slate-300">Exit Time: <span class="text-white font-semibold">${formatDateTime(pass.exit_time)}</span></p>
+                        <p class="text-sm text-slate-300">Expected Return: <span class="text-white font-semibold">${formatDateTime(pass.expected_in_time)}</span></p>
+                        <p class="text-sm text-slate-300">Status: <span class="text-blue-400 font-semibold">${pass.status}</span></p>
+                    </div>
+                </div>
+                <div class="p-3 rounded-lg bg-blue-500/10 border border-blue-500/20">
+                    <p class="text-xs text-blue-400 font-semibold">✓ Confirmation: Recording entry time as</p>
+                    <p class="text-sm text-blue-300 font-semibold">${new Date().toLocaleTimeString()} on ${new Date().toLocaleDateString()}</p>
+                </div>
+            </div>
+        `;
+        document.getElementById('action-btn').textContent='✓ Confirm Entry';
+        document.getElementById('action-btn').className='flex-1 px-4 py-3 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700';
+    }else if(action==='verify'){
+        document.getElementById('action-title').textContent='Verify Guardian Presence';
+        document.getElementById('action-content').innerHTML=`
+            <div class="space-y-3">
+                <div class="p-4 rounded-lg bg-slate-800/50 border border-white/10">
+                    <p class="text-xs text-slate-500 font-semibold uppercase mb-2">Student Details</p>
+                    <div class="space-y-2">
+                        <p class="text-sm text-slate-300">Name: <span class="text-white font-semibold">${pass.student_name}</span></p>
+                        <p class="text-sm text-slate-300">College ID: <span class="text-white font-semibold">${pass.student_college_id}</span></p>
+                        <p class="text-sm text-slate-300">Gender: <span class="text-pink-400 font-semibold">Female (Guardian Required)</span></p>
+                    </div>
+                </div>
+                <div class="p-4 rounded-lg bg-pink-500/10 border border-pink-500/20">
+                    <p class="text-xs text-pink-400 font-semibold uppercase mb-2">Guardian Information</p>
+                    <div class="space-y-2">
+                        <p class="text-sm text-pink-300">Name: <span class="text-white font-semibold">${pass.guardian_name}</span></p>
+                        <p class="text-xs text-pink-300 mt-2">⚠️ Verify guardian has signed consent form and is physically present at gate</p>
+                    </div>
+                </div>
+                <div class="p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/20">
+                    <p class="text-xs text-yellow-400">📋 Ensure proper verification before marking as verified</p>
+                </div>
+            </div>
+        `;
+        document.getElementById('action-btn').textContent='✓ Guardian Verified';
+        document.getElementById('action-btn').className='flex-1 px-4 py-3 rounded-lg bg-pink-600 text-white text-sm font-medium hover:bg-pink-700';
+    }
+    document.getElementById('action-modal').classList.remove('hidden');
+}
+
+// Render guardian verification list
+function renderGuardianVerificationList(searchQuery=''){
+    const list=pendingGuardian.filter(p=>{
+        if(searchQuery){
+            const q=searchQuery.toLowerCase();
+            return p.student_name.toLowerCase().includes(q)||p.student_college_id.toLowerCase().includes(q);
+        }
+        return true;
+    });
+    
+    const el=document.getElementById('pass-list');
+    if(!list.length){
+        el.innerHTML='<div class="glass-card rounded-2xl p-12 text-center"><p class="text-slate-400">No pending guardian verifications</p></div>';
+        return;
+    }
+    
+    el.innerHTML=list.map(p=>`
+    <div class="pass-row glass-card rounded-2xl p-6 border-2 border-pink-500/30">
+        <!-- Guardian Verification Required Banner -->
+        <div class="mb-4 p-4 rounded-lg bg-pink-500/15 border border-pink-500/30">
+            <div class="flex items-center gap-3">
+                <span class="text-xl">⚠️</span>
+                <span class="font-semibold text-pink-300">Guardian Verification Required for Female Student</span>
+            </div>
+            <p class="text-xs text-pink-300 mt-2">The guardian details must be verified before caretaker can approve this pass.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Student Info -->
+            <div class="md:col-span-2 space-y-4">
+                <!-- Name & ID -->
+                <div class="flex items-center gap-4">
+                    <div class="w-16 h-16 rounded-xl bg-pink-500/20 flex items-center justify-center text-2xl font-bold text-pink-400">
+                        ${p.student_name.charAt(0)}
+                    </div>
+                    <div>
+                        <h3 class="font-semibold text-white text-lg">${p.student_name}</h3>
+                        <p class="text-sm text-slate-400">ID: ${p.student_college_id}</p>
+                    </div>
+                </div>
+
+                <!-- Key Details -->
+                <div class="grid grid-cols-2 gap-3 p-4 bg-slate-800/30 rounded-lg">
+                    <div class="border-r border-white/5">
+                        <p class="text-xs text-slate-500 font-semibold uppercase">Room</p>
+                        <p class="text-base text-white font-semibold mt-1">${p.hostel_block}-${p.room_number}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-500 font-semibold uppercase">Gender</p>
+                        <p class="text-base text-pink-400 font-semibold mt-1">Female</p>
+                    </div>
+                    <div class="border-r border-white/5 border-t border-white/5 mt-3 pt-3">
+                        <p class="text-xs text-slate-500 font-semibold uppercase">Pass Type</p>
+                        <p class="text-base text-white font-semibold mt-1">${p.pass_type}</p>
+                    </div>
+                    <div class="border-t border-white/5 mt-3 pt-3">
+                        <p class="text-xs text-slate-500 font-semibold uppercase">Hours</p>
+                        <p class="text-base text-white font-semibold mt-1">${formatTime(p.out_time)} - ${formatTime(p.expected_in_time)}</p>
+                    </div>
+                </div>
+
+                <!-- Guardian Card -->
+                <div class="p-4 rounded-lg bg-pink-500/10 border border-pink-500/30">
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="text-lg">👤</span>
+                        <p class="text-xs text-pink-400 font-semibold uppercase">Guardian to Verify</p>
+                    </div>
+                    <p class="text-sm text-white font-semibold">${p.guardian_name}</p>
+                    <p class="text-xs text-slate-400 mt-2">Status: <span class="text-yellow-400 font-semibold">⏳ Awaiting Verification</span></p>
+                </div>
+
+                <!-- Pass Details -->
+                <div class="p-3 bg-slate-800/20 rounded-lg border border-white/5 space-y-2">
+                    <p class="text-xs text-slate-500">Pass Applied: <span class="text-cyan-400 font-semibold">${new Date(p.created_at).toLocaleDateString()}</span></p>
+                    <p class="text-xs text-slate-500">Pass Duration: <span class="text-white font-semibold">${p.start_date} to ${p.end_date}</span></p>
+                </div>
+            </div>
+            
+            <!-- Verification Action Panel -->
+            <div class="flex flex-col gap-3 justify-start">
+                <button onclick="verifyGuardian(${p.pass_id})" class="px-4 py-3 rounded-lg bg-gradient-to-r from-pink-600 to-rose-600 text-white text-sm font-semibold hover:shadow-lg hover:shadow-pink-500/25 transition-all">
+                    ✓ Verify Guardian
+                </button>
+                <button onclick="rejectPass(${p.pass_id})" class="px-4 py-3 rounded-lg bg-red-600/20 border border-red-500/30 text-red-400 text-sm font-semibold hover:bg-red-600/30 transition-all">
+                    ✕ Mark for Review
+                </button>
+                <button onclick="openActionModal(${p.pass_id},'scan-guardian')" class="px-4 py-3 rounded-lg bg-slate-700/50 border border-white/10 text-slate-300 text-sm font-medium hover:bg-slate-700 transition-all">
+                    📱 Scan Guardian ID
+                </button>
+            </div>
+        </div>
+    </div>`).join('');
+}
+
+function closeActionModal(){
+    document.getElementById('action-modal').classList.add('hidden');
+    selectedPassId=null;
+    selectedAction=null;
+}
+
+// Scan QR for specific pass
+function scanPassQR(passId){
+    const pass=allPasses.find(p=>p.pass_id===passId);
+    selectedPassId=passId;
+    document.getElementById('action-title').textContent='Scan Pass QR Code';
+    document.getElementById('action-content').innerHTML=`
+        <div class="text-center">
+            <p class="text-sm text-slate-300 mb-2">Scanning for: <span class="text-white font-semibold">${pass.student_name}</span></p>
+            <p class="text-xs text-slate-500">Point camera at the student's QR code</p>
+        </div>
+    `;
+    document.getElementById('action-modal').classList.remove('hidden');
+    openQRScanner();
+}
+
+// Verify guardian - Security confirms guardian details
+async function verifyGuardian(passId){
+    try{
+        const result=await apiPost('/passes/'+passId+'/verify-guardian-security',{});
+        showToast('Guardian verified! Caretaker can now approve this pass.','success');
+        loadData();
+    }catch(e){
+        showToast(e.message,'error');
+    }
+}
+
+// Reject pass - Security marks for review
+async function rejectPass(passId){
+    const reason=prompt('Enter reason for marking for review:');
+    if(!reason)return;
+    try{
+        await apiPost('/passes/'+passId+'/reject',{rejection_reason:reason});
+        showToast('Pass marked for review','info');
+        loadData();
+    }catch(e){
+        showToast(e.message,'error');
+    }
+}
+
+// Search student passes by college ID
+async function searchStudentPasses(){
+    const collegeId=document.getElementById('studentIdInput').value.trim().toUpperCase();
+    if(!collegeId){
+        showToast('Enter student college ID','warning');
+        return;
+    }
+    
+    try{
+        console.log('Fetching passes for:', collegeId);
+        studentPassHistory=await apiGet('/gate/student/'+collegeId+'/passes');
+        console.log('Received pass data:', studentPassHistory);
+        renderStudentPassHistory();
+        showToast('Found '+studentPassHistory.length+' pass records. Status: '+studentPassHistory.map(p=>p.status).join(', '),'success');
+        
+        // Auto-refresh search results every 10 seconds while on this tab
+        if(window.searchRefreshInterval){clearInterval(window.searchRefreshInterval)}
+        window.searchRefreshInterval=setInterval(()=>{
+            if(currentTab==='history'&&collegeId){
+                apiGet('/gate/student/'+collegeId+'/passes').then(data=>{
+                    studentPassHistory=data;
+                    renderStudentPassHistory();
+                    console.log('Auto-refreshed pass history');
+                }).catch(e=>console.log('Auto-refresh failed:', e));
+            }
+        },10000);
+    }catch(e){
+        if(e.message.includes('404')){
+            showToast('Student '+collegeId+' not found','error');
+        }else{
+            showToast(e.message,'error');
+        }
+    }
+}
+
+// Render student pass history with approval/rejection status
+function renderStudentPassHistory(searchQuery=''){
+    const el=document.getElementById('pass-list');
+    
+    if(!studentPassHistory.length){
+        el.innerHTML='<div class="glass-card rounded-2xl p-12 text-center"><p class="text-slate-400">Search for a student to see their pass history</p></div>';
+        return;
+    }
+    
+    const list=studentPassHistory.filter(p=>{
+        if(searchQuery){
+            const q=searchQuery.toLowerCase();
+            return p.student_name.toLowerCase().includes(q);
+        }
+        return true;
+    });
+    
+    if(!list.length){
+        el.innerHTML='<div class="glass-card rounded-2xl p-12 text-center"><p class="text-slate-400">No passes found</p></div>';
+        return;
+    }
+    
+    el.innerHTML=list.map(p=>{
+        let statusColor='emerald',statusIcon='✓',statusText='APPROVED';
+        let statusBg='bg-emerald-500/20',statusBorder='border-emerald-500/30',statusText2='text-emerald-400';
+        
+        if(p.status==='REJECTED'){statusColor='red';statusIcon='✕';statusText='REJECTED';statusBg='bg-red-500/20';statusBorder='border-red-500/30';statusText2='text-red-400'}
+        else if(p.status==='PENDING'){statusColor='amber';statusIcon='⏳';statusText='PENDING';statusBg='bg-amber-500/20';statusBorder='border-amber-500/30';statusText2='text-amber-400'}
+        else if(p.status==='CANCELLED'){statusColor='gray';statusIcon='✕';statusText='CANCELLED';statusBg='bg-gray-500/20';statusBorder='border-gray-500/30';statusText2='text-gray-400'}
+        else if(p.status==='OUTSIDE'||p.status==='LATE'){statusColor='blue';statusIcon='•';statusText=p.status;statusBg='bg-blue-500/20';statusBorder='border-blue-500/30';statusText2='text-blue-400'}
+        else if(p.status==='RETURNED'){statusColor='teal';statusIcon='←';statusText='RETURNED';statusBg='bg-teal-500/20';statusBorder='border-teal-500/30';statusText2='text-teal-400'}
+        
+        const borderColors={'emerald':'border-emerald-500','red':'border-red-500','amber':'border-amber-500','gray':'border-gray-500','blue':'border-blue-500','teal':'border-teal-500'};
+        
+        return `
+        <div class="glass-card rounded-2xl p-6" style="border-left: 4px solid; border-left-color: var(--${statusColor}, #10b981);">
+            <div class="flex items-start justify-between mb-4">
+                <div>
+                    <h3 class="font-semibold text-white text-lg">${p.student_name}</h3>
+                    <p class="text-sm text-slate-400">${p.student_college_id} • ${p.hostel_block}-${p.room_number}</p>
+                </div>
+                <div class="px-4 py-2 rounded-lg ${statusBg} border ${statusBorder}">
+                    <p class="text-xs font-semibold ${statusText2}">${statusIcon} ${statusText}</p>
+                </div>
+            </div>
+
+            <!-- Pass Details -->
+            <div class="grid grid-cols-2 gap-4 mb-4 p-4 bg-slate-800/30 rounded-lg">
+                <div>
+                    <p class="text-xs text-slate-500 font-semibold">PASS TYPE</p>
+                    <p class="text-sm text-white font-semibold mt-1">${p.pass_type}</p>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-500 font-semibold">DATE</p>
+                    <p class="text-sm text-white font-semibold mt-1">${new Date(p.start_date).toLocaleDateString()}</p>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-500 font-semibold">OUT TIME</p>
+                    <p class="text-sm text-white font-semibold mt-1">${formatTime(p.out_time)}</p>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-500 font-semibold">EXPECTED RETURN</p>
+                    <p class="text-sm text-white font-semibold mt-1">${formatTime(p.expected_in_time)}</p>
+                </div>
+            </div>
+
+            <!-- Status Timeline -->
+            <div class="space-y-3 p-4 bg-slate-800/20 rounded-lg">
+                <p class="text-xs text-slate-400 font-semibold">TIMELINE</p>
+                <div class="space-y-2 text-sm">
+                    <div class="flex items-center gap-2">
+                        <span class="text-slate-400">📝 Applied:</span>
+                        <span class="text-white font-semibold">${formatDateTime(p.created_at)}</span>
+                    </div>
+                    ${p.status==='APPROVED'?`
+                        <div class="flex items-center gap-2">
+                            <span class="text-emerald-400">✓ Approved:</span>
+                            <span class="text-emerald-300 font-semibold">${formatDateTime(p.approved_at)}</span>
+                        </div>
+                    `:''}
+                    ${p.status==='REJECTED'?`
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2">
+                                <span class="text-red-400">✕ Rejected:</span>
+                                <span class="text-red-300 font-semibold">${formatDateTime(p.approved_at)}</span>
+                            </div>
+                            <div class="flex items-center gap-2 pl-6">
+                                <span class="text-xs text-red-400">Reason:</span>
+                                <span class="text-xs text-red-300">${p.rejection_reason||'No reason provided'}</span>
+                            </div>
+                        </div>
+                    `:''}
+                    ${p.exit_time?`
+                        <div class="flex items-center gap-2">
+                            <span class="text-blue-400">→ Exit:</span>
+                            <span class="text-blue-300 font-semibold">${formatDateTime(p.exit_time)}</span>
+                        </div>
+                    `:''}
+                    ${p.entry_time?`
+                        <div class="flex items-center gap-2">
+                            <span class="text-cyan-400">← Entry:</span>
+                            <span class="text-cyan-300 font-semibold">${formatDateTime(p.entry_time)}</span>
+                        </div>
+                    `:''}
+                </div>
+            </div>
+
+            ${p.guardian_name?`
+                <div class="mt-4 p-3 rounded-lg bg-pink-500/10 border border-pink-500/20">
+                    <p class="text-xs text-pink-400 font-semibold">GUARDIAN</p>
+                    <p class="text-sm text-pink-300 mt-1">${p.guardian_name} ${p.guardian_verified?'<span class="text-emerald-400 font-semibold">✓ Verified</span>':'<span class="text-yellow-400">⏳ Pending</span>'}</p>
+                </div>
+            `:''}
+        </div>
+        `;
+    }).join('');
+}
+
+async function confirmAction(){
+    if(!selectedPassId||!selectedAction)return;
+    
+    try{
+        if(selectedAction==='exit'){
+            await apiPost('/gate/'+selectedPassId+'/exit',{});
+            showToast('Exit recorded','success');
+        }else if(selectedAction==='entry'){
+            await apiPost('/gate/'+selectedPassId+'/entry',{});
+            showToast('Entry recorded','success');
+        }else if(selectedAction==='verify'){
+            await apiPost('/gate/'+selectedPassId+'/verify-guardian',{verified:true});
+            showToast('Guardian verified','success');
+        }
+        closeActionModal();
+        loadData();
+    }catch(e){
+        showToast(e.message,'error');
+    }
+}
+
+// QR Scanner
+async function openQRScanner(){
+    document.getElementById('qr-modal').classList.remove('hidden');
+    
+    try{
+        qrVideoStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+        const video=document.getElementById('qr-video');
+        video.srcObject=qrVideoStream;
+        qrScanning=true;
+        scanQR();
+    }catch(e){
+        showToast('Camera not available','error');
+    }
+}
+
+function stopQRScanner(){
+    qrScanning=false;
+    if(qrVideoStream){
+        qrVideoStream.getTracks().forEach(track=>track.stop());
+    }
+    document.getElementById('qr-modal').classList.add('hidden');
+}
+
+function closeQRScanner(){
+    stopQRScanner();
+}
+
+function scanQR(){
+    const video=document.getElementById('qr-video');
+    const canvas=document.createElement('canvas');
+    const ctx=canvas.getContext('2d');
+    
+    const scan=()=>{
+        if(!qrScanning)return;
+        
+        if(video.readyState===video.HAVE_ENOUGH_DATA){
+            canvas.width=video.videoWidth;
+            canvas.height=video.videoHeight;
+            ctx.drawImage(video,0,0);
+            
+            const imageData=ctx.getImageData(0,0,canvas.width,canvas.height);
+            const code=jsQR(imageData.data,canvas.width,canvas.height);
+            
+            if(code){
+                console.log('QR Code found:',code.data);
+                document.getElementById('qr-result').classList.remove('hidden');
+                document.getElementById('qr-result-text').textContent='Code: '+code.data;
+                showToast('QR code scanned','success');
+                // In real implementation, send code to backend
+            }
+        }
+        requestAnimationFrame(scan);
+    };
+    scan();
+}
+
+// Load initial data
+loadData();
+
+// Refresh every 30 seconds
+setInterval(()=>{loadData()},30000);
+</script>
+</body></html>
